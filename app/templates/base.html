@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}BWS 입금 매칭{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css?v={{ static_version }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">●</span>
+      <span>BWS 무통장 입금 매칭</span>
+    </div>
+    <nav>
+      <a href="/?ymd_from={{ ymd_from }}&ymd_to={{ ymd_to }}" class="{% if request.url.path == '/' %}active{% endif %}">대시보드</a>
+      <a href="/review?ymd_from={{ ymd_from }}&ymd_to={{ ymd_to }}&tab=auto" class="{% if request.url.path == '/review' %}active{% endif %}">매칭 검토</a>
+      <a href="/audit?ymd_from={{ ymd_from }}&ymd_to={{ ymd_to }}" class="{% if request.url.path == '/audit' %}active{% endif %}">담당자 확인</a>
+    </nav>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <div id="toast" class="toast"></div>
+  <script src="/static/app.js?v={{ static_version }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

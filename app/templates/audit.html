@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <h1 class="audit-title">담당자 확인 필요 항목</h1>
+  <p class="audit-sub">우리 매칭 결과와 4월 담당자 매칭 결과(매칭결과.xlsx 3번 시트) 비교 + 월말정산 거래처</p>
+
+  <details class="audit-help" {% if section == 'monthly' %}open{% endif %}>
+    <summary>📖 각 탭이 무슨 의미인지 — 처음이면 펼쳐보세요</summary>
+    <table class="help-table">
+      <tbody>
+        <tr>
+          <th>① 월말정산 거래처</th>
+          <td>매월 일괄 정산하는 거래처(비즈하우스·마플·컨티뉴 등). 일반 입금 매칭 대상이 <b>아니므로</b>
+              매칭 풀에서 제외되고 집계만 표시. 담당자가 개별 주문하는 경우만 별도 확인.</td>
+          <td class="help-action">정책 확인용 · 평소엔 안 봐도 됨</td>
+        </tr>
+        <tr>
+          <th>② AI 매칭 ≠ 담당자 매칭</th>
+          <td>같은 입금에 대해 <b>AI는 A 주문</b>으로, <b>담당자는 B 주문</b>으로 매칭한 케이스.
+              AI 자동확정 룰이 잘못 작동했을 가능성 — 어느 쪽이 정답인지 담당자에게 확인.</td>
+          <td class="help-action warn">우선 확인 · 룰 보정 단서</td>
+        </tr>
+        <tr>
+          <th>③ AI만 자동매칭함</th>
+          <td>AI는 자동확정했는데, 4월 담당자 결과 시트에는 그 입금 자체가 <b>없음</b>.
+              담당자가 의도적으로 보류했거나(=AI가 잘못 매칭), 시트 누락이거나, 다른 사유.</td>
+          <td class="help-action warn">진위 확인 · 누락/보류 구분</td>
+        </tr>
+        <tr>
+          <th>④ 담당자만 매칭함 (AI는 후보도 못 잡음)</th>
+          <td>담당자가 어떤 주문에 매칭했지만, AI는 그 주문을 후보 풀에도 못 올림.
+              담당자가 외부 단서(전화·메일·메모·매우 오래된 주문 등)로 판단한 것으로 <b>추정</b>.</td>
+          <td class="help-action">규칙 학습용 · 한두 건만 들어봐도 큰 효과</td>
+        </tr>
+        <tr>
+          <th>⑤ AI·담당자 둘 다 매칭 못함</th>
+          <td>양쪽 모두 매칭 실패한 입금. 별도견적, 장비 판매대금, 월정산, 오입금일 가능성.</td>
+          <td class="help-action muted">매칭 불필요 · 입금자/영업 확인</td>
+        </tr>
+      </tbody>
+    </table>
+  </details>
+
+  <nav class="audit-tabs">
+    <a href="?section=monthly" class="audit-tab {% if section == 'monthly' %}active{% endif %}"
+       title="월말정산 거래처 — 매칭 풀에서 제외하고 집계만">
+      ① 월말정산 거래처 <span class="cnt">{{ report.summary.monthly_customers }}</span>
+    </a>
+    <a href="?section=mismatched" class="audit-tab {% if section == 'mismatched' %}active{% endif %}"
+       title="같은 입금에 AI는 A 주문, 담당자는 B 주문 — 어느 쪽이 정답인지 확인">
+      ② AI ≠ 담당자 <span class="cnt warn">{{ report.summary.mismatched_auto }}</span>
+    </a>
+    <a href="?section=our_only" class="audit-tab {% if section == 'our_only' %}active{% endif %}"
+       title="AI는 자동확정했는데 담당자 시트엔 그 입금이 없음 — 누락/보류 구분 필요">
+      ③ AI만 매칭함 <span class="cnt warn">{{ report.summary.our_only_auto }}</span>
+    </a>
+    <a href="?section=off_cand" class="audit-tab {% if section == 'off_cand' %}active{% endif %}"
+       title="담당자는 매칭했는데 AI는 후보도 못 잡은 케이스 — 담당자가 어떤 단서로 찾았는지 학습">
+      ④ 담당자만 매칭함 <span class="cnt">{{ report.summary.off_candidate }}</span>
+    </a>
+    <a href="?section=unknown" class="audit-tab {% if section == 'unknown' %}active{% endif %}"
+       title="AI도 담당자도 매칭 못함 — 별도견적/장비/오입금 가능성">
+      ⑤ 둘 다 모름 <span class="cnt muted">{{ report.summary.both_unmatched }}</span>
+    </a>
+  </nav>
+</section>
+
+{% if section == 'monthly' %}
+<section class="panel">
+  <h2 class="section-h">월말정산 거래처 — 매칭 풀에서 제외할 거래처</h2>
+  <p class="note">아래 거래처들은 월 단위로 일괄 정산되므로 일반 입금 매칭 대상에서 제외하고 집계만 표시합니다.<br>
+    담당자 개별 주문 가능성이 있으므로 입금이 들어오면 별도 확인 필요.</p>
+  <table class="grid">
+    <thead>
+      <tr>
+        <th style="width:8%">정책</th>
+        <th style="width:18%">거래처</th>
+        <th style="width:16%">매칭 키워드</th>
+        <th style="width:11%">주문 건수</th>
+        <th style="width:13%">주문 금액 합</th>
+        <th style="width:11%">입금 흔적</th>
+        <th>비고</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in report.monthly_customers %}
+      <tr>
+        <td>
+          {% if m.exclude %}
+            <span class="badge badge-muted" title="매칭 풀에서 완전 제외">제외</span>
+          {% else %}
+            <span class="badge badge-ok-soft" title="매칭 풀 유지 + 라벨만">매칭 유지</span>
+          {% endif %}
+        </td>
+        <td><b>{{ m.label }}</b></td>
+        <td><span class="muted small">{{ m.aliases | join(', ') }}</span></td>
+        <td class="amount-inline">{{ m.order_count | won }}건</td>
+        <td class="amount-inline">{{ m.order_amt_sum | won }}원</td>
+        <td>{{ m.deposit_count | won }}건 / {{ m.deposit_amt_sum | won }}원</td>
+        <td class="muted small">{{ m.note }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if section in ['mismatched', 'our_only', 'off_cand', 'unknown'] %}
+{% set cases = report.mismatched_auto if section == 'mismatched'
+              else report.our_only_auto if section == 'our_only'
+              else report.off_candidate if section == 'off_cand'
+              else report.both_unmatched %}
+{% set large_note = ' 모든 탭에서 입금액 ' ~ (report.summary.large_threshold // 10000) ~ '만원 초과 건은 별도 처리 대상으로 숨김 (이 탭에서 가린 건수는 섹션별로 표시).' %}
+{% set section_meta = {
+  'mismatched': {'h': '② AI 매칭 ≠ 담당자 매칭',
+                 'desc': ('같은 입금에 대해 AI는 한 주문에 자동확정했지만, 4월 담당자는 다른 주문에 매칭한 케이스. AI 룰이 잘못 작동했는지 담당자에게 어느 쪽이 정답인지 확인.'
+                         + (' · 시트4 기준 입금완료 ' ~ report.summary.mismatched_resolved_hidden ~ '건 가림.' if report.summary.mismatched_resolved_hidden else '')
+                         + (' · 2000만원 초과 ' ~ report.summary.large_hidden_mismatched ~ '건 가림.' if report.summary.large_hidden_mismatched else '')),
+                 'show_human': True},
+  'our_only':   {'h': '③ AI만 자동매칭함 (담당자 결과에 그 입금 없음)',
+                 'desc': ('AI는 자동확정했으나 담당자 결과 시트에 해당 입금이 없음. 담당자가 의도적으로 보류했다면 AI 매칭이 잘못됐을 가능성. 단순 시트 누락일 수도 있으니 진위 확인.'
+                         + (' · 시트4 기준 입금완료(우리 매칭이 회계상 정확) ' ~ report.summary.our_only_resolved_hidden ~ '건 가림.' if report.summary.our_only_resolved_hidden else '')
+                         + (' · 2000만원 초과 ' ~ report.summary.large_hidden_our_only ~ '건 가림.' if report.summary.large_hidden_our_only else '')),
+                 'show_human': False},
+  'off_cand':   {'h': '④ 담당자만 매칭함 (AI는 후보도 못 잡음)',
+                 'desc': ('담당자는 매칭했지만 AI는 그 주문을 후보 풀에 올리지도 못한 케이스. 외부 단서(전화/메일/메모/오래된 주문)로 판단한 것으로 추정 — 어떤 단서였는지 들으면 매칭 룰 보강 가능.'
+                         + (' · 월말정산 거래처 매칭 ' ~ report.summary.off_candidate_hidden ~ '건 가림.' if report.summary.off_candidate_hidden else '')
+                         + (' · 시트4 기준 입금완료(포인트·카드 등으로 차이 해결) ' ~ report.summary.off_candidate_resolved_hidden ~ '건 가림.' if report.summary.off_candidate_resolved_hidden else '')
+                         + (' · 2000만원 초과 ' ~ report.summary.large_hidden_off_cand ~ '건 가림.' if report.summary.large_hidden_off_cand else '')),
+                 'show_human': True},
+  'unknown':    {'h': '⑤ AI·담당자 둘 다 매칭 못함',
+                 'desc': ('양쪽 모두 매칭 실패한 입금. 별도견적/장비 판매대금/월정산/오입금일 가능성. 입금자 또는 영업담당에게 직접 확인 필요.'
+                         + (' · 월말정산 거래처 정기 정산 입금 ' ~ report.summary.unknown_monthly_hidden ~ '건 가림.' if report.summary.unknown_monthly_hidden else '')
+                         + (' · 카드사 수수료 재입금 ' ~ report.summary.unknown_card_hidden ~ '건 가림.' if report.summary.unknown_card_hidden else '')
+                         + (' · 오랜 거래처(개별 영업) ' ~ report.summary.unknown_other_hidden ~ '건 가림.' if report.summary.unknown_other_hidden else '')
+                         + (' · 2000만원 초과 ' ~ report.summary.large_hidden_unknown ~ '건 가림.' if report.summary.large_hidden_unknown else '')),
+                 'show_human': False},
+} %}
+{% set meta = section_meta[section] %}
+<section class="panel">
+  <h2 class="section-h">{{ meta.h }} <span class="muted">— 총 {{ cases | length }}건</span></h2>
+  <p class="note">{{ meta.desc }}</p>
+  {% if cases | length == 0 %}
+    <div class="empty">해당 케이스 없음</div>
+  {% else %}
+  {% set show_worker = section in ['off_cand', 'unknown', 'mismatched'] %}
+  {% if show_worker and section in ['off_cand', 'mismatched'] %}
+    {% set workers_stat = report.off_cand_workers if section == 'off_cand' else report.mismatched_workers %}
+    {% if workers_stat | length %}
+    <div class="worker-bar">
+      <span class="worker-bar-label">처리자별 건수:</span>
+      {% for w, n in workers_stat %}
+        <span class="worker-chip"><b>{{ w }}</b> {{ n }}</span>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% elif show_worker and section == 'unknown' %}
+    <div class="worker-bar">
+      <span class="worker-bar-label muted">⑤ 케이스는 담당자 매칭 시트에 없는 입금이라 처리자 정보 없음.</span>
+    </div>
+  {% endif %}
+  <table class="grid audit-grid">
+    <thead>
+      <tr>
+        {% if meta.show_human %}
+        <th style="width:9%" class="sortable" data-sort="ymd" data-type="str">입금일자</th>
+        <th style="width:13%" class="sortable" data-sort="dpst" data-type="str">입금자/은행</th>
+        <th style="width:10%" class="sortable" data-sort="amt" data-type="num">입금액</th>
+        <th style="width:21%">우리 매칭</th>
+        <th style="width:22%">담당자 매칭</th>
+        <th style="width:9%" class="sortable" data-sort="worker" data-type="str">처리자</th>
+        <th style="width:16%">비고</th>
+        {% else %}
+        <th style="width:11%" class="sortable" data-sort="ymd" data-type="str">입금일자</th>
+        <th style="width:18%" class="sortable" data-sort="dpst" data-type="str">입금자/은행</th>
+        <th style="width:13%" class="sortable" data-sort="amt" data-type="num">입금액</th>
+        <th style="width:33%">우리 매칭</th>
+        <th style="width:25%">비고</th>
+        {% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in cases %}
+      <tr class="row"
+          data-ymd="{{ c.dps_ymd }}"
+          data-dpst="{{ c.dpst_nm or '' }}"
+          data-amt="{{ c.dps_amt }}"
+          data-worker="{{ c.worker_label }}"
+          data-deposit-id="{{ c.dps_ymd }}-{{ c.dps_num }}">
+        <td>{{ c.dps_ymd }}<div class="muted small">#{{ c.dps_num }}</div></td>
+        <td>
+          <div class="name">{{ c.dpst_nm }}</div>
+          <div class="muted small">{{ c.bank_nm }}</div>
+        </td>
+        <td class="amount">{{ c.dps_amt | won }}<span class="unit">원</span></td>
+        <td>
+          <span class="badge badge-{{ badges[c.our_status] }}">{{ labels[c.our_status] }}</span>
+          {% if c.our_orders %}
+            <div class="audit-orders">
+              {% for n in c.our_orders %}<code>{{ n }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+            </div>
+            {% if c.our_rep_cust_nm %}
+              <div class="muted small">대표 거래처: {{ c.our_rep_cust_nm }} · 결제 {{ c.our_rep_amt | won }}원</div>
+            {% endif %}
+          {% else %}
+            <div class="muted small">매칭 주문 없음</div>
+          {% endif %}
+          {% if c.our_reason %}<div class="reason">{{ c.our_reason }}</div>{% endif %}
+        {% set p = c.get('our_payment') %}
+        {% if c.our_orders and p %}
+          {% if p.status == 'missing' %}
+            <div class="pay-badge missing" title="시트4에 입금 기록 없음">⚠ 입금 기록 없음</div>
+          {% elif p.status == 'partial' %}
+            <div class="pay-badge partial" title="시트4 입금 합 {{ p.total | won }}원 < 결제 {{ p.expected | won }}원">⚠ 입금 부족 ({{ p.total | won }}원)</div>
+          {% elif p.methods %}
+            <div class="pay-badge mixed">결제 수단: {{ p.methods | join(', ') }}</div>
+          {% endif %}
+        {% endif %}
+        </td>
+        {% if meta.show_human %}
+        <td>
+          {% if c.human_orders %}
+            <div class="audit-orders">
+              {% for h in c.human_orders %}<code>{{ h.ord_num }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+            </div>
+            {% set custs = c.human_orders | map(attribute='cust_nm') | reject('equalto', '') | list | unique | list %}
+            <div class="muted small">
+              거래처: {{ custs | join(', ') if custs else '-' }} ·
+              합계 {{ c.human_total | won }}원
+              {% if c.human_total != c.dps_amt %}
+                <span class="diff plus">{{ (c.human_total - c.dps_amt) | won }}원 차</span>
+              {% endif %}
+            </div>
+          {% else %}
+            <div class="muted small">담당자 미매칭</div>
+          {% endif %}
+          {% set p = c.get('human_payment') %}
+          {% if c.human_orders and p %}
+            {% if p.status == 'missing' %}
+              <div class="pay-badge missing" title="시트4에 입금 기록 없음">⚠ 입금 기록 없음</div>
+            {% elif p.status == 'partial' %}
+              <div class="pay-badge partial" title="시트4 입금 합 {{ p.total | won }}원 < 결제 {{ p.expected | won }}원">⚠ 입금 부족 ({{ p.total | won }}원, {{ p.missing_count }}건 누락)</div>
+            {% elif p.methods %}
+              <div class="pay-badge mixed">결제 수단: {{ p.methods | join(', ') }}</div>
+            {% endif %}
+          {% endif %}
+        </td>
+        <td>
+          {% if c.workers %}
+            {% for w in c.workers %}<span class="worker-chip{% if w == '서형환' %} sys{% endif %}">{{ w }}</span>{% endfor %}
+          {% else %}
+            <span class="muted small">—</span>
+          {% endif %}
+        </td>
+        {% endif %}
+        <td class="muted small">{{ c.note }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

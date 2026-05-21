@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <form class="filter" method="get" action="/review">
+    <label>입금일자<input type="date" name="ymd_from" value="{{ ymd_from }}"></label>
+    <span class="dash">~</span>
+    <label><input type="date" name="ymd_to" value="{{ ymd_to }}"></label>
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <button type="submit" class="btn">조회</button>
+  </form>
+  <div class="tabs">
+    <a href="/review?ymd_from={{ ymd_from }}&ymd_to={{ ymd_to }}&tab=auto" class="tab {% if tab=='auto' %}active{% endif %}">자동 확정</a>
+    <a href="/review?ymd_from={{ ymd_from }}&ymd_to={{ ymd_to }}&tab=review" class="tab {% if tab=='review' %}active{% endif %}">검토 필요</a>
+    <a href="/review?ymd_from={{ ymd_from }}&ymd_to={{ ymd_to }}&tab=unmatched" class="tab {% if tab=='unmatched' %}active{% endif %}">미매칭</a>
+    <a href="/review?ymd_from={{ ymd_from }}&ymd_to={{ ymd_to }}&tab=all" class="tab {% if tab=='all' %}active{% endif %}">전체</a>
+    <span class="kbd-hint">단축키: <kbd>j</kbd>/<kbd>k</kbd> 이동 · <kbd>c</kbd> 확정 · <kbd>x</kbd> 해제 · <kbd>/</kbd> 검색</span>
+  </div>
+</section>
+
+<section class="panel">
+{% if rows|length == 0 %}
+  <div class="empty">표시할 결과가 없습니다. 대시보드에서 매칭을 실행하세요.</div>
+{% else %}
+<table class="grid">
+  <thead>
+    <tr>
+      <th style="width:10%" class="sortable" data-sort="ymd" data-type="str">입금일자</th>
+      <th style="width:14%" class="sortable" data-sort="dpst" data-type="str">입금자</th>
+      <th style="width:11%" class="sortable" data-sort="amt" data-type="num">입금액</th>
+      <th style="width:12%" class="sortable" data-sort="status" data-type="str">상태</th>
+      <th class="sortable" data-sort="cust" data-type="str">매칭주문 / 거래처</th>
+      <th style="width:18%">작업</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for r in rows %}
+    <tr class="row status-{{ badges[r.status] }}"
+        data-deposit-id="{{ r.deposit_id }}"
+        data-ymd="{{ r.dps_ymd }}"
+        data-dpst="{{ r.dpst_nm or '' }}"
+        data-amt="{{ r.dps_amt }}"
+        data-status="{{ labels[r.status] }}"
+        data-cust="{{ r.cust_nm or '' }}">
+      <td>{{ r.dps_ymd }}<div class="muted small">#{{ r.dps_num }}</div></td>
+      <td>
+        <div class="name">{{ r.dpst_nm }}</div>
+        <div class="muted small">{{ r.bank_nm }}</div>
+      </td>
+      <td class="amount">{{ r.dps_amt | won }}<span class="unit">원</span></td>
+      <td>
+        <span class="badge badge-{{ badges[r.status] }}">{{ labels[r.status] }}</span>
+        {% if r.confirmed %}<span class="badge badge-ok-soft">확정</span>{% endif %}
+      </td>
+      <td>
+        {% if r.order_id %}
+          <div class="matched">
+            <span class="ord-num">{{ r.ord_num }}</span>
+            <span class="muted">|</span>
+            <span>{{ r.cust_nm or '-' }}</span>
+            <span class="muted">/ 입금예정자</span>
+            <span>{{ r.cash_dpst_nm or '-' }}</span>
+            {% if r.rfd_acc_nm and r.rfd_acc_nm != r.cash_dpst_nm %}
+              <span class="muted">/ 환불계좌</span>
+              <span class="rfd">{{ r.rfd_acc_nm }}</span>
+            {% endif %}
+            <span class="muted">/ 결제금액</span>
+            <span class="amount-inline">{{ r.amt_pay | won }}원</span>
+            {% if r.amount_diff and r.amount_diff != 0 %}
+              <span class="diff {% if r.amount_diff > 0 %}plus{% else %}minus{% endif %}">
+                {% if r.amount_diff > 0 %}+{% endif %}{{ r.amount_diff | won }}원
+              </span>
+            {% endif %}
+          </div>
+        {% endif %}
+        <div class="reason">{{ r.reason or '' }}</div>
+        {% if r.candidates and r.candidates|length > 0 %}
+          <details class="candidates"{% if r.status in ['AMT_ONLY_PENDING','SAME_CUSTOMER_MULTI','OTHER_CUSTOMER_SAME_AMT','BUNDLE_PENDING'] %} open{% endif %}>
+            <summary>후보 {{ r.candidates|length }}건 보기</summary>
+            <table class="sub-grid">
+              <thead>
+                <tr>
+                  <th>주문</th><th>주문일</th><th>거래처</th><th>입금자/환불계좌</th>
+                  <th>결제금액</th><th>금액차</th><th>유사도</th><th></th>
+                </tr>
+              </thead>
+              <tbody>
+              {% for c in r.candidates %}
+                {% if c.type == 'bundle' %}
+                <tr class="bundle-row">
+                  <td>
+                    <span class="bundle-badge">묶음 {{ c.count }}건</span>
+                    <div class="muted small">{{ c.order_nums | join(', ') }}</div>
+                  </td>
+                  <td>{{ c.ord_ymds | join(', ') }}</td>
+                  <td>{{ c.cust_nm or '-' }}</td>
+                  <td>{{ c.cash_dpst_nm or '-' }}</td>
+                  <td class="amount-inline">
+                    {{ c.total | won }}원
+                    <div class="muted small">{{ c.amts | map('int') | list | join(' + ') }}</div>
+                  </td>
+                  <td><span class="muted">0</span></td>
+                  <td>{{ c.score }}%</td>
+                  <td>
+                    <button class="btn xs primary"
+                            data-act="pick-bundle"
+                            data-deposit="{{ r.deposit_id }}"
+                            data-order="{{ c.rep_order_id }}"
+                            data-bundle="{{ c.order_ids | join(',') }}">선택</button>
+                  </td>
+                </tr>
+                {% else %}
+                <tr>
+                  <td>{{ c.ord_num }}</td>
+                  <td>{{ c.ord_ymd }}</td>
+                  <td><span class="{% if c.match_field == 'cust_nm' %}match-hit{% endif %}">{{ c.cust_nm or '-' }}</span></td>
+                  <td>
+                    <span class="{% if c.match_field == 'cash_dpst_nm' %}match-hit{% endif %}">{{ c.cash_dpst_nm or '-' }}</span>
+                    {% if c.rfd_acc_nm and c.rfd_acc_nm != c.cash_dpst_nm %}
+                      <span class="muted">/</span>
+                      <span class="rfd {% if c.match_field == 'rfd_acc_nm' %}match-hit{% endif %}" title="환불계좌명">{{ c.rfd_acc_nm }}</span>
+                    {% endif %}
+                  </td>
+                  <td class="amount-inline">{{ c.amt_pay | won }}원</td>
+                  <td>
+                    {% if c.amount_diff and c.amount_diff != 0 %}
+                      <span class="diff {% if c.amount_diff > 0 %}plus{% else %}minus{% endif %}">
+                        {% if c.amount_diff > 0 %}+{% endif %}{{ c.amount_diff | won }}
+                      </span>
+                    {% else %}<span class="muted">0</span>{% endif %}
+                  </td>
+                  <td>{{ c.score }}%</td>
+                  <td><button class="btn xs primary" data-act="pick" data-deposit="{{ r.deposit_id }}" data-order="{{ c.order_id }}">선택</button></td>
+                </tr>
+                {% endif %}
+              {% endfor %}
+              </tbody>
+            </table>
+          </details>
+        {% endif %}
+      </td>
+      <td class="actions">
+        {% if not r.confirmed and r.order_id %}
+          <button class="btn xs primary" data-act="confirm" data-deposit="{{ r.deposit_id }}" data-order="{{ r.order_id }}">확정</button>
+        {% endif %}
+        {% if r.confirmed %}
+          <button class="btn xs danger" data-act="reject" data-deposit="{{ r.deposit_id }}">매칭 해제</button>
+        {% else %}
+          <button class="btn xs ghost" data-act="search" data-deposit="{{ r.deposit_id }}">주문 검색</button>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</section>
+
+<div class="modal" id="search-modal" hidden>
+  <div class="modal-card">
+    <header>
+      <h3>주문 검색</h3>
+      <button type="button" class="btn xs ghost" id="search-close">닫기</button>
+    </header>
+    <div class="search-bar">
+      <input type="text" id="search-input" placeholder="주문번호 / 거래처명 / 입금자명 / 환불계좌명">
+    </div>
+    <div class="search-results" id="search-results"></div>
+  </div>
+</div>
+{% endblock %}

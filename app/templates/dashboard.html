@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <form class="filter" method="get" action="/">
+    <label>입금일자<input type="date" name="ymd_from" value="{{ ymd_from }}"></label>
+    <span class="dash">~</span>
+    <label><input type="date" name="ymd_to" value="{{ ymd_to }}"></label>
+    <button type="submit" class="btn">조회</button>
+    <button type="button" class="btn primary" id="btn-run">매칭 실행</button>
+    <label class="check"><input type="checkbox" id="chk-reset"> 미확정 결과 초기화</label>
+    <button type="button" class="btn ghost" id="btn-import">엑셀 재임포트</button>
+  </form>
+</section>
+
+<section class="cards top-cards">
+  <div class="card big">
+    <div class="label">기간 내 입금</div>
+    <div class="value">{{ total | won }}</div>
+    <div class="sub">건</div>
+  </div>
+  <div class="card big">
+    <div class="label">✓ 확정 — 안 봐도 됨</div>
+    <div class="value">{{ confirmed_total | won }}</div>
+    <div class="sub">건 / 전체의 {{ ((confirmed_total / total * 100) if total else 0) | round(1) }}%</div>
+  </div>
+  <div class="card big alert">
+    <div class="label">⚠ 확인 필요</div>
+    <div class="value">{{ review_total | won }}</div>
+    <div class="sub">건 — 담당자 확인 요망</div>
+  </div>
+</section>
+
+<section class="section-group ok">
+  <h2 class="group-title">
+    <span class="dot dot-ok">●</span>
+    확정 그룹 — 보지 않아도 되는 매칭
+    <span class="group-sum">{{ confirmed_total | won }}건</span>
+  </h2>
+  <div class="cards">
+    {% for code in confirmed_codes %}
+    <div class="card status-{{ badges[code] }}">
+      <div class="label">{{ labels[code] }}</div>
+      <div class="value">{{ summary[code].total | won }}</div>
+      <div class="sub">확정 {{ summary[code].confirmed | won }}</div>
+      <a class="link" href="/review?ymd_from={{ ymd_from }}&ymd_to={{ ymd_to }}&tab=auto">목록 →</a>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="section-group review">
+  <h2 class="group-title">
+    <span class="dot dot-hold">●</span>
+    확인 필요 그룹 — 담당자 검토 대상
+    <span class="group-sum">{{ review_total | won }}건</span>
+  </h2>
+  <div class="cards">
+    {% for code in review_codes %}
+    <div class="card status-{{ badges[code] }}">
+      <div class="label">{{ labels[code] }}</div>
+      <div class="value">{{ summary[code].total | won }}</div>
+      <div class="sub">전체 {{ summary[code].total | won }}</div>
+      <a class="link" href="/review?ymd_from={{ ymd_from }}&ymd_to={{ ymd_to }}&tab={% if code == 'UNMATCHED' %}unmatched{% else %}review{% endif %}">검토 →</a>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel info">
+  <h3>매칭 규칙</h3>
+  <ul class="rules">
+    <li><b>AUTO</b> · 입금자명·금액 완전 일치 + 후보 1건 → 자동 확정</li>
+    <li><b>부분매칭(자동)</b> · 입금자명 부분 일치 + 금액 고유 → 자동 확정</li>
+    <li><b>금액일치(입금자확인)</b> · 이름 불일치/금액 일치 + 단일 후보 → 자동 확정(사유 표기). 다수 후보는 보류</li>
+    <li><b>이름일치/금액차</b> · 이름 일치/금액 불일치 → 매칭 + 금액차 강조 (담당자 재확인)</li>
+    <li><b>같은 고객 반복 주문</b> · 이름·금액 일치 후보 다수 + 모두 같은 고객(주문번호 앞 6자리 동일) → 개별/합산 입금 확인</li>
+    <li><b>다른 고객 동일금액</b> · 이름·금액 일치 후보 다수인데 고객이 다름 → 담당자 확인 필요</li>
+    <li><b>미매칭</b> · 후보 전무 → 유사 주문 Top-3 추천</li>
+  </ul>
+</section>
+
+<script>
+  document.getElementById('btn-run').addEventListener('click', () => {
+    const ymd_from = document.querySelector('input[name=ymd_from]').value;
+    const ymd_to = document.querySelector('input[name=ymd_to]').value;
+    const reset = document.getElementById('chk-reset').checked;
+    runMatch(ymd_from, ymd_to, reset);
+  });
+  document.getElementById('btn-import').addEventListener('click', () => {
+    runImport();
+  });
+</script>
+{% endblock %}
