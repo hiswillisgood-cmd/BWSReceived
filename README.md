@@ -13,7 +13,8 @@ pip install -r requirements.txt
 copy .env.example .env
 
 # 3) 데이터 적재 — 둘 중 하나
-python -m app.importer --erp 2026-05-01 2026-05-31      # ERP API (입금일 범위)
+python -m app.importer --erp                            # ERP API, 오늘 기준 최근 한 달
+python -m app.importer --erp 2026-05-01 2026-05-31      # ERP API, 입금일 범위 지정
 python -m app.importer                                  # 엑셀 (docs\은행입금처리 기초데이터.xlsx)
 
 # 4) 서버 실행
@@ -51,7 +52,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 
 ## 화면
 
-- **대시보드 `/`** — 입금일자 범위 선택, 통계 카드, [매칭 실행] / [엑셀 재임포트]
+- **대시보드 `/`** — 입금일자 범위 선택(기본: 오늘 기준 최근 한 달), 통계 카드, [매칭 실행] / [엑셀 재임포트] / ERP 연동 패널
 - **매칭 검토 `/review`** — 탭별 보기
   - **자동 확정** : `AUTO`, `PARTIAL_AUTO`, `AMT_ONLY` (이미 확정된 건, 해제 가능)
   - **검토 필요** : `AMT_ONLY_PENDING`, `NAME_ONLY`, `DUP` (담당자 확정/거부)

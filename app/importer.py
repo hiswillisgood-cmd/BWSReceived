@@ -26,6 +26,15 @@ SOURCE_XLSX = "xlsx"
 SOURCE_ERP = "erp"
 
 
+def default_range(days: int | None = None, today: dt.date | None = None) -> tuple[str, str]:
+    """오늘 기준 최근 N일 범위 (ISO, 오늘 포함). 화면 기본 기간·ERP 가져오기 기본값."""
+    from .config import DEFAULT_RANGE_DAYS
+    n = DEFAULT_RANGE_DAYS if days is None else days
+    hi = today or dt.date.today()
+    lo = hi - dt.timedelta(days=n)
+    return lo.isoformat(), hi.isoformat()
+
+
 def _to_date(value: Any) -> str:
     if value is None:
         return ""
@@ -353,13 +362,20 @@ def import_from_erp(
 
 def _cli() -> None:
     p = argparse.ArgumentParser(description="BWS 입금매칭 데이터 적재")
-    p.add_argument("--erp", nargs=2, metavar=("DATE_FR", "DATE_TO"),
-                   help="ERP API 로 적재 (입금일 범위, YYYY-MM-DD)")
+    p.add_argument("--erp", nargs="*", metavar="DATE",
+                   help="ERP API 로 적재. 날짜 2개(DATE_FR DATE_TO, YYYY-MM-DD) 또는 "
+                        "생략 시 오늘 기준 최근 한 달")
     p.add_argument("--xlsx", metavar="PATH", nargs="?", const="",
                    help="엑셀로 적재 (경로 생략 시 config.XLSX_PATH)")
     a = p.parse_args()
-    if a.erp:
-        counts = import_from_erp(a.erp[0], a.erp[1])
+    if a.erp is not None:
+        if len(a.erp) == 0:
+            d_fr, d_to = default_range()
+        elif len(a.erp) == 2:
+            d_fr, d_to = a.erp
+        else:
+            p.error("--erp 는 날짜를 생략하거나 DATE_FR DATE_TO 두 개를 지정하세요")
+        counts = import_from_erp(d_fr, d_to)
         print(f"ERP 적재 완료: 입금={counts['deposits']} ({counts['deposit_range']}), "
               f"주문={counts['orders']} ({counts['order_range']}), 풀제외={counts['orders_dropped']}")
     else:

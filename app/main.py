@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 from . import audit, erp_sync, matcher
 from .config import ROOT_DIR
 from .erp_api import ErpApiError, ErpClient, get_settings as erp_settings
+from .importer import default_range
 from .db import (
     AUTO_CONFIRM_STATUSES,
     REVIEW_STATUSES,
@@ -94,14 +95,8 @@ def _on_startup() -> None:
 
 
 def _default_dates() -> tuple[str, str]:
-    conn = connect()
-    try:
-        row = conn.execute("SELECT MIN(dps_ymd) AS lo, MAX(dps_ymd) AS hi FROM deposits").fetchone()
-        if row and row["lo"] and row["hi"]:
-            return row["lo"], row["hi"]
-        return "2026-04-01", "2026-05-31"
-    finally:
-        conn.close()
+    """기본 조회 기간 — 오늘 기준 최근 DEFAULT_RANGE_DAYS 일 (오늘 포함)."""
+    return default_range()
 
 
 @app.get("/", response_class=HTMLResponse)
