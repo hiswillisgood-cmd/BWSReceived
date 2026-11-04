@@ -10,8 +10,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import audit, matcher
+from . import audit, erp_sync, matcher
 from .config import ROOT_DIR
+from .erp_api import ErpApiError, ErpClient, get_settings as erp_settings
 from .db import (
     AUTO_CONFIRM_STATUSES,
     REVIEW_STATUSES,
@@ -152,6 +153,8 @@ def dashboard(
             "review_codes": review_codes,
             "confirmed_total": confirmed_total,
             "review_total": review_total,
+            "erp": erp_settings().public_dict(),
+            "erp_sync": erp_sync.pending_count(ymd_from, ymd_to),
         },
     )
 
@@ -165,8 +168,65 @@ def api_run_match(ymd_from: str = Form(...), ymd_to: str = Form(...), reset: boo
 @app.post("/api/import")
 def api_import():
     from .importer import import_xlsx
-    counts = import_xlsx()
+    try:
+        counts = import_xlsx()
+    except (FileNotFoundError, ValueError) as e:
+        raise HTTPException(400, str(e))
     return JSONResponse({"ok": True, "counts": counts})
+
+
+# ── ERP 연동 ─────────────────────────────────────────────────────────
+@app.get("/api/erp/status")
+def api_erp_status(ymd_from: str = Query(...), ymd_to: str = Query(...)):
+    return JSONResponse({"settings": erp_settings().public_dict(),
+                         "sync": erp_sync.pending_count(ymd_from, ymd_to)})
+
+
+@app.post("/api/erp/ping")
+def api_erp_ping():
+    try:
+        res = ErpClient().ping()
+    except ErpApiError as e:
+        raise HTTPException(502, str(e))
+    return JSONResponse({"ok": True, **res})
+
+
+@app.post("/api/erp/import")
+def api_erp_import(ymd_from: str = Form(...), ymd_to: str = Form(...)):
+    """ERP API 로 입금(기간)·주문(기간 + 과거 윈도우) 조회 후 적재."""
+    from .importer import import_from_erp
+    try:
+        counts = import_from_erp(ymd_from, ymd_to)
+    except ErpApiError as e:
+        raise HTTPException(502, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return JSONResponse({"ok": True, "counts": counts})
+
+
+@app.post("/api/erp/sync")
+def api_erp_sync(ymd_from: str = Form(...), ymd_to: str = Form(...), include_failed: bool = Form(True)):
+    """기간 내 확정 + ERP 미반영 건 일괄 등록(C)."""
+    if not erp_settings().configured:
+        raise HTTPException(400, "ERP API 설정 없음 — .env 의 ERP_API_KEY 확인")
+    res = erp_sync.sync_pending(ymd_from, ymd_to, include_failed=include_failed)
+    return JSONResponse({
+        "ok": res["failed"] == 0, "sent": res["sent"], "succeeded": res["ok"],
+        "failed": res["failed"], "errors": res["errors"],
+    })
+
+
+def _erp_after_confirm(deposit_id: int) -> dict[str, Any] | None:
+    """ERP_PUSH_ENABLED 일 때만 즉시 반영. 실패해도 로컬 확정은 유지."""
+    if not erp_settings().push_enabled:
+        return None
+    return erp_sync.push_confirm(deposit_id)
+
+
+def _erp_after_reject(deposit_id: int) -> dict[str, Any] | None:
+    if not erp_settings().push_enabled:
+        return None
+    return erp_sync.push_reject(deposit_id)
 
 
 def _fetch_review_rows(
@@ -193,6 +253,7 @@ def _fetch_review_rows(
                o.ord_num, o.ord_ymd, o.cust_nm, o.cash_dpst_nm,
                o.rfd_acc_nm, o.amt_pay, o.enable_dsp_yn,
                o.cash_dpst_norm, o.cust_nm_norm, o.rfd_acc_norm,
+               o.amt_logs_json, o.trdname,
                d.dpst_nm_norm
         FROM match_results m
         JOIN deposits d ON d.id = m.deposit_id
@@ -211,6 +272,10 @@ def _fetch_review_rows(
     for r in rows:
         item = dict(r)
         item["candidates"] = json.loads(item.get("candidates_json") or "[]")
+        try:
+            item["amt_logs"] = json.loads(item.get("amt_logs_json") or "[]")
+        except json.JSONDecodeError:
+            item["amt_logs"] = []
         out.append(item)
     return out
 
@@ -236,6 +301,7 @@ def review(
             "rows": rows,
             "labels": STATUS_LABEL,
             "badges": STATUS_BADGE,
+            "erp": erp_settings().public_dict(),
         },
     )
 
@@ -260,7 +326,8 @@ def api_confirm(
         res = matcher.confirm_match(deposit_id, order_id, bundle_order_ids=bundle)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return JSONResponse({"ok": True, **res})
+    erp = _erp_after_confirm(deposit_id)
+    return JSONResponse({"ok": True, **res, "erp": erp})
 
 
 @app.post("/api/reject")
@@ -270,7 +337,8 @@ def api_reject_check(deposit_id: int = Form(...)):
         res = matcher.reject_match(deposit_id)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return JSONResponse({"ok": True, **res})
+    erp = _erp_after_reject(deposit_id)
+    return JSONResponse({"ok": True, **res, "erp": erp})
 
 
 

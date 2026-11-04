@@ -107,11 +107,32 @@ REVIEW_STATUSES = {
 }
 
 
+def _needs_init() -> bool:
+    """DB 파일이 없거나 0바이트(서버 가동 중 삭제·교체된 경우)면 스키마 재생성 필요."""
+    try:
+        return not DB_PATH.exists() or DB_PATH.stat().st_size == 0
+    except OSError:
+        return True
+
+
 def connect() -> sqlite3.Connection:
+    if _needs_init():
+        _bootstrap()
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def _bootstrap() -> None:
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.executescript(SCHEMA)
+        _ensure_columns(conn)
+        conn.commit()
+    finally:
+        conn.close()
 
 
 @contextmanager
@@ -127,6 +148,37 @@ def transaction() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+# ── 스키마 증분 마이그레이션 (기존 bws.db 보존) ─────────────────────────
+# (테이블, 컬럼, 타입/기본값) — 없으면 ALTER TABLE ADD COLUMN.
+MIGRATIONS: list[tuple[str, str, str]] = [
+    # 데이터 출처: 'xlsx' | 'erp'
+    ("deposits", "source", "TEXT"),
+    ("orders", "source", "TEXT"),
+    # ERP 주문내역 조회 v1.4 추가 필드
+    ("orders", "trdname", "TEXT"),
+    ("orders", "ceo_nm", "TEXT"),
+    ("orders", "amt_logs_json", "TEXT"),       # 접수금액/배송비 변동 이력 (JSON 배열)
+    ("orders", "erp_seen_at", "TEXT"),         # ERP 미입금 목록에서 마지막으로 관측된 시각
+    # ERP 매핑 API(deposit-match) 반영 상태: NULL(미전송) | 'ok' | 'failed'
+    ("match_results", "erp_sync_status", "TEXT"),
+    ("match_results", "erp_sync_msg", "TEXT"),
+    ("match_results", "erp_synced_at", "TEXT"),
+    # 마지막으로 ERP 에 등록(C) 성공한 주문 id 목록 (JSON) — 해제(D)/재확정 판단용
+    ("match_results", "erp_synced_order_ids", "TEXT"),
+]
+
+ERP_SYNC_OK = "ok"
+ERP_SYNC_FAILED = "failed"
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    for table, column, decl in MIGRATIONS:
+        cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
 def init_schema() -> None:
     with transaction() as conn:
         conn.executescript(SCHEMA)
+        _ensure_columns(conn)

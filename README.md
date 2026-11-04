@@ -1,6 +1,7 @@
 # BWS 무통장 입금 매칭
 
 은행 입금내역과 무통장 주문내역을 자동/반자동으로 매칭하는 사내 도구.
+데이터는 **ERP 통합 API** 또는 **엑셀** 중 어느 쪽에서든 적재할 수 있다.
 
 ## 빠른 시작
 
@@ -8,14 +9,45 @@
 # 1) 의존성 설치 (한 번)
 pip install -r requirements.txt
 
-# 2) 엑셀 → SQLite 적재 (docs\은행입금처리 기초데이터.xlsx)
-python -m app.importer
+# 2) ERP 연동 설정 (한 번) — .env.example 을 복사해 ERP_API_KEY 입력
+copy .env.example .env
 
-# 3) 서버 실행
+# 3) 데이터 적재 — 둘 중 하나
+python -m app.importer --erp 2026-05-01 2026-05-31      # ERP API (입금일 범위)
+python -m app.importer                                  # 엑셀 (docs\은행입금처리 기초데이터.xlsx)
+
+# 4) 서버 실행
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
 브라우저에서 `http://127.0.0.1:8765` 열기.
+
+## ERP 연동
+
+명세: `BWSDev/BWSAPIs/docs/dpst/` (레드프린팅 통합 API, `X-Api-Key` 인증)
+
+| 용도 | ERP API | 앱 측 |
+|---|---|---|
+| 입금내역 가져오기 | `POST /api/dpst/bankdeposit` | 대시보드 [ERP 가져오기] / `POST /api/erp/import` |
+| 미입금 주문 가져오기 | `POST /api/dpst/bankdorder` | 위와 동시에 (입금 기간 시작 90일 전부터 조회) |
+| 확정 결과 ERP 등록/취소 | `POST /api/dpst/deposit-match` | 대시보드 [ERP 반영] / 확정·해제 시 즉시(옵션) |
+
+`.env` 항목
+
+| 키 | 설명 |
+|---|---|
+| `ERP_API_BASE_URL` | 개발 `https://dev-integration-api.redprinting.net` (기본) / 운영 `https://integration-api.redprinting.net` |
+| `ERP_API_KEY` | 발급받은 키 (필수) |
+| `ERP_APP_NAME` | ERP 로그용 호출자 식별명 (기본 `BWSReceived`) |
+| `ERP_PUSH_ENABLED` | `true` 면 검토 화면에서 확정/해제할 때 ERP에 즉시 반영. `false`(기본)면 [ERP 반영] 버튼으로 일괄 전송 |
+
+적재 정책
+- 입금: ERP가 정본. 단 로컬에서 담당자가 확정한 건(`mnu_prc_yn='Y'`)의 처리여부는 재적재해도 유지.
+- 주문: ERP 응답은 "미입금 주문" 목록. 조회 기간 안의 로컬 미처리 주문이 응답에서 사라지면 ERP에서 처리/취소된 것으로 보고 매칭 풀에서 제외(`enable_dsp_yn='N'`).
+- 주문의 접수금액/배송비 변동 이력(`amt_logs`)은 저장되어 검토 화면에 "금액변경 N" 배지로 표시.
+- ERP 반영 상태는 `match_results.erp_sync_status`(`ok`/`failed`/미반영)에 기록되고 검토 화면에 배지로 표시. 실패 건은 [ERP 반영]으로 재시도.
+
+테스트: `python -m unittest tests.test_erp_flow -v` (모의 ERP 서버 `tests/mock_erp.py` 사용)
 
 ## 화면
 
@@ -69,3 +101,7 @@ docs/              원본 가이드 + 엑셀
 | POST | `/api/confirm` | `deposit_id`, `order_id` — 매칭 확정 |
 | POST | `/api/reject` | `deposit_id` — 매칭 해제 |
 | GET  | `/api/search-orders` | `q`, `limit` — 미매칭 주문 검색 |
+| GET  | `/api/erp/status` | `ymd_from`, `ymd_to` — ERP 설정 요약(키 값 제외) + 기간 내 반영 현황 |
+| POST | `/api/erp/ping` | ERP 연결/인증 확인 |
+| POST | `/api/erp/import` | `ymd_from`, `ymd_to` — ERP에서 입금·주문 적재 |
+| POST | `/api/erp/sync` | `ymd_from`, `ymd_to`, `include_failed` — 확정 건 ERP 일괄 등록 |

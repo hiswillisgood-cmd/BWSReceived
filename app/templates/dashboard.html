@@ -12,6 +12,37 @@
   </form>
 </section>
 
+<section class="panel erp-panel {% if not erp.configured %}erp-off{% endif %}">
+  <div class="erp-head">
+    <div class="erp-title">
+      <b>ERP 연동</b>
+      {% if erp.configured %}
+        <span class="badge badge-ok-soft">{{ erp.env_label }}</span>
+        <span class="muted small">{{ erp.base_url }}</span>
+        {% if erp.push_enabled %}<span class="badge badge-ok">확정 시 즉시 반영</span>{% else %}<span class="badge badge-muted">수동 반영</span>{% endif %}
+      {% else %}
+        <span class="badge badge-warn">미설정</span>
+        <span class="muted small">.env 에 ERP_API_KEY 를 넣으면 활성화됩니다 (.env.example 참고)</span>
+      {% endif %}
+    </div>
+    <div class="erp-actions">
+      <button type="button" class="btn" id="btn-erp-ping" {% if not erp.configured %}disabled{% endif %}>연결 확인</button>
+      <button type="button" class="btn primary" id="btn-erp-import" {% if not erp.configured %}disabled{% endif %}>ERP 가져오기</button>
+      <button type="button" class="btn" id="btn-erp-sync" {% if not erp.configured %}disabled{% endif %}>
+        ERP 반영 <span class="pill">{{ erp_sync.pending + erp_sync.failed }}</span>
+      </button>
+    </div>
+  </div>
+  <div class="erp-stats muted small">
+    기간 내 확정 건 ERP 반영 상태 —
+    반영 완료 <b>{{ erp_sync.synced | won }}</b> ·
+    미반영 <b>{{ erp_sync.pending | won }}</b> ·
+    실패 <b class="{% if erp_sync.failed %}danger-text{% endif %}">{{ erp_sync.failed | won }}</b>
+    <span class="sep">|</span>
+    <span>가져오기: 입금은 선택 기간, 주문은 기간 시작 90일 전부터 조회해 적재(upsert)</span>
+  </div>
+</section>
+
 <section class="cards top-cards">
   <div class="card big">
     <div class="label">기간 내 입금</div>
@@ -88,6 +119,17 @@
   });
   document.getElementById('btn-import').addEventListener('click', () => {
     runImport();
+  });
+  const ymdRange = () => [
+    document.querySelector('input[name=ymd_from]').value,
+    document.querySelector('input[name=ymd_to]').value,
+  ];
+  document.getElementById('btn-erp-ping').addEventListener('click', () => erpPing());
+  document.getElementById('btn-erp-import').addEventListener('click', () => {
+    const [f, t] = ymdRange(); erpImport(f, t);
+  });
+  document.getElementById('btn-erp-sync').addEventListener('click', () => {
+    const [f, t] = ymdRange(); erpSync(f, t, {{ erp_sync.pending + erp_sync.failed }});
   });
 </script>
 {% endblock %}

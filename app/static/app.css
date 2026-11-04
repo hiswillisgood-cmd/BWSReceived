@@ -307,3 +307,15 @@ th.sortable.sort-desc::after { content: ' ↓'; color: var(--primary); opacity: 
   gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); align-items: center;
 }
 .search-results .item:last-child { border-bottom: 0; }
+
+/* === ERP 연동 패널 === */
+.erp-panel { border-left: 4px solid var(--ok); }
+.erp-panel.erp-off { border-left-color: #d9b74a; }
+.erp-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.erp-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.erp-actions { display: flex; gap: 8px; }
+.erp-stats { margin-top: 8px; }
+.erp-stats .sep { margin: 0 8px; }
+.pill { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: #eef0f5; font-size: 11px; line-height: 18px; text-align: center; }
+.danger-text { color: var(--danger); }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }

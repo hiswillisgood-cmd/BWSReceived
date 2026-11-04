@@ -50,6 +50,18 @@
       <td>
         <span class="badge badge-{{ badges[r.status] }}">{{ labels[r.status] }}</span>
         {% if r.confirmed %}<span class="badge badge-ok-soft">확정</span>{% endif %}
+        {% if r.confirmed and erp.configured %}
+          {% if r.erp_sync_status == 'ok' %}
+            <span class="badge badge-ok" title="{{ r.erp_sync_msg or '' }} ({{ r.erp_synced_at or '' }})">ERP✓</span>
+          {% elif r.erp_sync_status == 'failed' %}
+            <span class="badge badge-warn" title="{{ r.erp_sync_msg or '' }}">ERP 실패</span>
+          {% else %}
+            <span class="badge badge-muted" title="대시보드 [ERP 반영] 으로 전송">ERP 미반영</span>
+          {% endif %}
+        {% endif %}
+        {% if r.amt_logs and r.amt_logs|length > 0 %}
+          <span class="badge badge-warn" title="접수금액/배송비 변경 이력 {{ r.amt_logs|length }}건 — 이전: {% for l in r.amt_logs %}{{ (l.acpt_amt_tot|int + l.dlvr_amt_tot|int) | won }}원({{ l.log_wrk_dt[:16] }}){% if not loop.last %}, {% endif %}{% endfor %}">금액변경 {{ r.amt_logs|length }}</span>
+        {% endif %}
       </td>
       <td>
         {% if r.order_id %}

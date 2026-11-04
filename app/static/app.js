@@ -41,6 +41,51 @@ async function runImport() {
   }
 }
 
+// === ERP 연동 ===
+async function erpPing() {
+  toast('ERP 연결 확인 중...');
+  try {
+    const out = await postForm('/api/erp/ping', {});
+    toast(`ERP 연결 OK — ${out.message || ''} (오늘 입금 ${out.rows}건)`, 3500);
+  } catch (e) {
+    toast('ERP 연결 실패: ' + e.message, 5000);
+  }
+}
+
+async function erpImport(ymd_from, ymd_to) {
+  if (!confirm(`ERP 에서 ${ymd_from} ~ ${ymd_to} 입금내역과 미입금 주문을 가져올까요? (기존 데이터에 upsert)`)) return;
+  toast('ERP 조회 중... 수십초 걸릴 수 있습니다', 6000);
+  try {
+    const out = await postForm('/api/erp/import', { ymd_from, ymd_to });
+    const c = out.counts;
+    toast(`ERP 적재 완료: 입금 ${c.deposits} / 주문 ${c.orders} (풀 제외 ${c.orders_dropped})`, 4000);
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    toast('ERP 적재 실패: ' + e.message, 6000);
+  }
+}
+
+async function erpSync(ymd_from, ymd_to, n) {
+  if (!n) { toast('ERP 에 반영할 확정 건이 없습니다'); return; }
+  if (!confirm(`확정된 ${n}건의 입금-주문 매핑을 ERP 에 등록할까요?\n(ERP 입금 처리여부가 'Y' 로 바뀝니다)`)) return;
+  toast('ERP 반영 중...', 6000);
+  try {
+    const out = await postForm('/api/erp/sync', { ymd_from, ymd_to, include_failed: 'true' });
+    const msg = `ERP 반영: 성공 ${out.succeeded} / 실패 ${out.failed} (전송 ${out.sent})`;
+    toast(msg, 5000);
+    if (out.errors && out.errors.length) console.warn('ERP sync errors', out.errors);
+    setTimeout(() => location.reload(), 1500);
+  } catch (e) {
+    toast('ERP 반영 실패: ' + e.message, 6000);
+  }
+}
+
+function erpResultToast(erp, base) {
+  if (!erp) { toast(base); return; }
+  if (erp.ok) toast(`${base} · ERP 반영됨`, 3000);
+  else toast(`${base} · ERP 반영 실패: ${erp.message}`, 6000);
+}
+
 function removeRow(depositId) {
   const row = document.querySelector(`tr[data-deposit-id="${depositId}"]`);
   if (!row) return null;
@@ -65,8 +110,8 @@ async function confirmMatch(depositId, orderId, bundleIds) {
   try {
     const payload = { deposit_id: depositId, order_id: orderId };
     if (bundleIds && bundleIds.length) payload.bundle_order_ids = bundleIds.join(',');
-    await postForm('/api/confirm', payload);
-    toast(bundleIds && bundleIds.length > 1 ? `합산 ${bundleIds.length}건 확정` : '확정되었습니다');
+    const out = await postForm('/api/confirm', payload);
+    erpResultToast(out.erp, bundleIds && bundleIds.length > 1 ? `합산 ${bundleIds.length}건 확정` : '확정되었습니다');
     removeRow(depositId);
   } catch (e) {
     toast('실패: ' + e.message, 4000);
@@ -76,8 +121,8 @@ async function confirmMatch(depositId, orderId, bundleIds) {
 async function rejectMatch(depositId) {
   if (!confirm('매칭을 해제하고 미매칭으로 되돌릴까요?')) return;
   try {
-    await postForm('/api/reject', { deposit_id: depositId });
-    toast('해제되었습니다');
+    const out = await postForm('/api/reject', { deposit_id: depositId });
+    erpResultToast(out.erp, '해제되었습니다');
     removeRow(depositId);
   } catch (e) {
     toast('실패: ' + e.message, 4000);

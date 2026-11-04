@@ -10,6 +10,7 @@ bws.db
 *.db-journal
 .uvicorn.log
 .uvicorn.err
+.uvicorn*.err
 *.log
 
 # 실데이터 엑셀 — 고객/입금자/계좌번호 포함 → 절대 push 금지
